@@ -1,0 +1,13 @@
+# core (required)
+numpy>=1.26
+pandas>=2.0
+numba>=0.60          # OpenMP threading layer (prange) + CUDA kernels / simulator
+scikit-learn>=1.3    # metrics only
+matplotlib>=3.7      # benchmark charts
+pytest>=8.0
+
+# optional — real MPI (also needs an MPI runtime: MS-MPI on Windows, Open MPI/MPICH on Linux)
+# mpi4py>=4.0
+
+# optional — NVIDIA GPU execution of the CUDA kernels (needs an NVIDIA driver)
+# numba-cuda[cu12]
