@@ -1,0 +1,476 @@
+== Computer
+Mon Dec 21 23:58:50 PKT 2026
+Model name:                           12th Gen Intel(R) Core(TM) i5-12500H
+Logical cores: 16
+Open MPI v5.0.10
+NVIDIA GeForce RTX 3050 Laptop GPU, 610.91, 4096 MiB
+
+== Data
+  200000 dataset/stream.csv
+   20561 dataset/train.csv
+  220561 total
+
+== Build and test
+rm -rf build
+mkdir -p build
+gcc -O3 -march=native -fopenmp -Wall -Isrc -DUSE_GPU -c src/flow.c -o build/flow.o
+gcc -O3 -march=native -fopenmp -Wall -Isrc -DUSE_GPU -c src/knn_cpu.c -o build/knn_cpu.o
+/usr/local/cuda/bin/nvcc -O3 -arch=native -Isrc -c src/knn_gpu.cu -o build/knn_gpu.o
+mpicc -O3 -march=native -fopenmp -Wall -Isrc -DUSE_GPU src/main.c build/flow.o build/knn_cpu.o build/knn_gpu.o -o build/cybershield -L/usr/local/cuda/bin/../targets/x86_64-linux/lib -Wl,-rpath,/usr/local/cuda/bin/../targets/x86_64-linux/lib -lcudart -lstdc++ -lm
+gcc -O3 -march=native -fopenmp -Wall -Isrc -DUSE_GPU src/benchmark.c build/flow.o build/knn_cpu.o build/knn_gpu.o -o build/benchmark -L/usr/local/cuda/bin/../targets/x86_64-linux/lib -Wl,-rpath,/usr/local/cuda/bin/../targets/x86_64-linux/lib -lcudart -lstdc++ -lm
+gcc -O3 -march=native -fopenmp -Wall -Isrc -DUSE_GPU tests/test.c build/flow.o build/knn_cpu.o build/knn_gpu.o -o build/test -L/usr/local/cuda/bin/../targets/x86_64-linux/lib -Wl,-rpath,/usr/local/cuda/bin/../targets/x86_64-linux/lib -lcudart -lstdc++ -lm
+build/test
+PASS reading and labels
+PASS reduction gives the same counts with 1, 2, 4 and 8 threads
+PASS k-NN on the CPU
+PASS k-NN on the GPU
+
+== Speed-up of each part
+part     threads          ms   speedup
+parse          1       19.26     1.00x
+parse          2        8.11     2.38x
+parse          4        4.03     4.78x
+parse          8        3.43     5.62x
+parse         16        1.73    11.12x
+count          1       15.10     1.00x
+count          2        8.83     1.71x
+count          4        4.75     3.18x
+count          8        4.07     3.71x
+count         16        7.88     1.92x
+knn            1      838.28     1.00x
+knn            2      365.80     2.29x
+knn            4      177.14     4.73x
+knn            8      148.33     5.65x
+knn           16      110.54     7.58x
+knn          gpu       16.96    49.41x  (6.52x the best CPU time)
+Flows where the GPU and CPU disagree: 0 of 10000
+
+== Live input (flows arrive through a pipe)
+window   0: 10000 flows,   109 alerts,  162.7 ms OK
+window   1: 10000 flows,    93 alerts,  168.7 ms OK
+window   2: 10000 flows,   144 alerts,  134.0 ms OK
+Latency per window: mean 155.1 ms, worst 168.7 ms, within 1 s: 3 of 3
+
+== Full system
+
+-- MPI only: 1 thread per process
+
+1 process(es) x 1 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  908.2 ms OK
+window   1: 10000 flows,    93 alerts,  806.3 ms OK
+window   2: 10000 flows,   144 alerts,  907.1 ms OK
+window   3: 10000 flows,   381 alerts,  899.8 ms OK
+window   4: 10000 flows,   549 alerts,  781.4 ms OK
+window   5: 10000 flows,   363 alerts,  882.2 ms OK
+window   6: 10000 flows,   300 alerts,  857.9 ms OK
+window   7: 10000 flows,  6137 alerts,  860.3 ms OK
+window   8: 10000 flows,  9046 alerts,  815.6 ms OK
+window   9: 10000 flows,  1579 alerts,  852.2 ms OK
+window  10: 10000 flows,   353 alerts,  844.7 ms OK
+window  11: 10000 flows,   572 alerts,  909.0 ms OK
+window  12: 10000 flows,   258 alerts,  886.6 ms OK
+window  13: 10000 flows,   182 alerts,  896.0 ms OK
+window  14: 10000 flows,   136 alerts,  887.5 ms OK
+window  15: 10000 flows,   227 alerts,  838.2 ms OK
+window  16: 10000 flows,   255 alerts,  888.4 ms OK
+window  17: 10000 flows,  9609 alerts,  966.2 ms OK
+window  18: 10000 flows,  5146 alerts,  903.6 ms OK
+window  19: 10000 flows,  5549 alerts,  854.4 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 872.3 ms, worst 966.2 ms, within 1 s: 20 of 20
+Of which: share 3.6, compute 867.2, collect 0.0, write 1.5 ms
+Speed: 11144 flows/s   Busiest process has 1.00 x the average load
+Alerts are identical to the 1-process run
+
+2 process(es) x 1 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  597.0 ms OK
+window   1: 10000 flows,    93 alerts,  570.9 ms OK
+window   2: 10000 flows,   144 alerts,  495.7 ms OK
+window   3: 10000 flows,   381 alerts,  501.2 ms OK
+window   4: 10000 flows,   549 alerts,  547.4 ms OK
+window   5: 10000 flows,   363 alerts,  513.9 ms OK
+window   6: 10000 flows,   300 alerts,  462.0 ms OK
+window   7: 10000 flows,  6137 alerts,  663.8 ms OK
+window   8: 10000 flows,  9046 alerts,  782.5 ms OK
+window   9: 10000 flows,  1579 alerts,  438.5 ms OK
+window  10: 10000 flows,   353 alerts,  475.7 ms OK
+window  11: 10000 flows,   572 alerts,  405.5 ms OK
+window  12: 10000 flows,   258 alerts,  473.0 ms OK
+window  13: 10000 flows,   182 alerts,  462.2 ms OK
+window  14: 10000 flows,   136 alerts,  544.6 ms OK
+window  15: 10000 flows,   227 alerts,  623.9 ms OK
+window  16: 10000 flows,   255 alerts,  565.1 ms OK
+window  17: 10000 flows,  9609 alerts,  764.4 ms OK
+window  18: 10000 flows,  5146 alerts,  543.5 ms OK
+window  19: 10000 flows,  5549 alerts,  501.4 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 546.6 ms, worst 782.5 ms, within 1 s: 20 of 20
+Of which: share 5.0, compute 406.4, collect 133.7, write 1.4 ms
+Speed: 17438 flows/s   Busiest process has 1.33 x the average load
+Alerts are identical to the 1-process run
+
+4 process(es) x 1 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  451.0 ms OK
+window   1: 10000 flows,    93 alerts,  334.9 ms OK
+window   2: 10000 flows,   144 alerts,  264.3 ms OK
+window   3: 10000 flows,   381 alerts,  246.4 ms OK
+window   4: 10000 flows,   549 alerts,  334.1 ms OK
+window   5: 10000 flows,   363 alerts,  260.3 ms OK
+window   6: 10000 flows,   300 alerts,  244.2 ms OK
+window   7: 10000 flows,  6137 alerts,  640.9 ms OK
+window   8: 10000 flows,  9046 alerts,  800.8 ms OK
+window   9: 10000 flows,  1579 alerts,  296.3 ms OK
+window  10: 10000 flows,   353 alerts,  280.2 ms OK
+window  11: 10000 flows,   572 alerts,  238.7 ms OK
+window  12: 10000 flows,   258 alerts,  232.6 ms OK
+window  13: 10000 flows,   182 alerts,  228.4 ms OK
+window  14: 10000 flows,   136 alerts,  353.9 ms OK
+window  15: 10000 flows,   227 alerts,  244.6 ms OK
+window  16: 10000 flows,   255 alerts,  247.9 ms OK
+window  17: 10000 flows,  9609 alerts,  710.8 ms OK
+window  18: 10000 flows,  5146 alerts,  429.6 ms OK
+window  19: 10000 flows,  5549 alerts,  453.3 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 364.7 ms, worst 800.8 ms, within 1 s: 20 of 20
+Of which: share 5.6, compute 178.7, collect 178.8, write 1.6 ms
+Speed: 25379 flows/s   Busiest process has 1.85 x the average load
+Alerts are identical to the 1-process run
+
+8 process(es) x 1 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  335.2 ms OK
+window   1: 10000 flows,    93 alerts,  292.4 ms OK
+window   2: 10000 flows,   144 alerts,  214.6 ms OK
+window   3: 10000 flows,   381 alerts,  269.5 ms OK
+window   4: 10000 flows,   549 alerts,  236.8 ms OK
+window   5: 10000 flows,   363 alerts,  235.3 ms OK
+window   6: 10000 flows,   300 alerts,  309.7 ms OK
+window   7: 10000 flows,  6137 alerts,  815.9 ms OK
+window   8: 10000 flows,  9046 alerts,  960.5 ms OK
+window   9: 10000 flows,  1579 alerts,  344.6 ms OK
+window  10: 10000 flows,   353 alerts,  259.0 ms OK
+window  11: 10000 flows,   572 alerts,  263.4 ms OK
+window  12: 10000 flows,   258 alerts,  304.0 ms OK
+window  13: 10000 flows,   182 alerts,  345.8 ms OK
+window  14: 10000 flows,   136 alerts,  433.7 ms OK
+window  15: 10000 flows,   227 alerts,  244.0 ms OK
+window  16: 10000 flows,   255 alerts,  348.5 ms OK
+window  17: 10000 flows,  9609 alerts, 1143.5 ms LATE
+window  18: 10000 flows,  5146 alerts,  584.3 ms OK
+window  19: 10000 flows,  5549 alerts,  642.2 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 429.1 ms, worst 1143.5 ms, within 1 s: 19 of 20
+Of which: share 6.0, compute 181.0, collect 240.7, write 1.5 ms
+Speed: 21692 flows/s   Busiest process has 3.02 x the average load
+Alerts are identical to the 1-process run
+
+-- MPI + OpenMP: all threads shared between the processes
+
+1 process(es) x 16 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  149.7 ms OK
+window   1: 10000 flows,    93 alerts,  156.6 ms OK
+window   2: 10000 flows,   144 alerts,  119.6 ms OK
+window   3: 10000 flows,   381 alerts,  125.1 ms OK
+window   4: 10000 flows,   549 alerts,  117.3 ms OK
+window   5: 10000 flows,   363 alerts,  124.0 ms OK
+window   6: 10000 flows,   300 alerts,  125.8 ms OK
+window   7: 10000 flows,  6137 alerts,  121.7 ms OK
+window   8: 10000 flows,  9046 alerts,  129.1 ms OK
+window   9: 10000 flows,  1579 alerts,  124.6 ms OK
+window  10: 10000 flows,   353 alerts,  127.5 ms OK
+window  11: 10000 flows,   572 alerts,  123.1 ms OK
+window  12: 10000 flows,   258 alerts,  130.6 ms OK
+window  13: 10000 flows,   182 alerts,  138.3 ms OK
+window  14: 10000 flows,   136 alerts,  129.1 ms OK
+window  15: 10000 flows,   227 alerts,  123.8 ms OK
+window  16: 10000 flows,   255 alerts,  119.2 ms OK
+window  17: 10000 flows,  9609 alerts,  123.7 ms OK
+window  18: 10000 flows,  5146 alerts,  130.8 ms OK
+window  19: 10000 flows,  5549 alerts,  134.7 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 128.7 ms, worst 156.6 ms, within 1 s: 20 of 20
+Of which: share 3.4, compute 121.5, collect 0.1, write 3.7 ms
+Speed: 63965 flows/s   Busiest process has 1.00 x the average load
+
+2 process(es) x 8 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  173.2 ms OK
+window   1: 10000 flows,    93 alerts,  152.7 ms OK
+window   2: 10000 flows,   144 alerts,  135.0 ms OK
+window   3: 10000 flows,   381 alerts,  143.3 ms OK
+window   4: 10000 flows,   549 alerts,  153.9 ms OK
+window   5: 10000 flows,   363 alerts,  133.9 ms OK
+window   6: 10000 flows,   300 alerts,  136.3 ms OK
+window   7: 10000 flows,  6137 alerts,  152.1 ms OK
+window   8: 10000 flows,  9046 alerts,  170.5 ms OK
+window   9: 10000 flows,  1579 alerts,  133.5 ms OK
+window  10: 10000 flows,   353 alerts,  125.5 ms OK
+window  11: 10000 flows,   572 alerts,  124.7 ms OK
+window  12: 10000 flows,   258 alerts,  137.6 ms OK
+window  13: 10000 flows,   182 alerts,  125.5 ms OK
+window  14: 10000 flows,   136 alerts,  131.7 ms OK
+window  15: 10000 flows,   227 alerts,  145.9 ms OK
+window  16: 10000 flows,   255 alerts,  139.2 ms OK
+window  17: 10000 flows,  9609 alerts,  178.2 ms OK
+window  18: 10000 flows,  5146 alerts,  141.2 ms OK
+window  19: 10000 flows,  5549 alerts,  145.9 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 144.0 ms, worst 178.2 ms, within 1 s: 20 of 20
+Of which: share 4.2, compute 111.0, collect 26.5, write 2.3 ms
+Speed: 57801 flows/s   Busiest process has 1.33 x the average load
+
+4 process(es) x 4 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  197.9 ms OK
+window   1: 10000 flows,    93 alerts,  146.7 ms OK
+window   2: 10000 flows,   144 alerts,  159.2 ms OK
+window   3: 10000 flows,   381 alerts,  138.8 ms OK
+window   4: 10000 flows,   549 alerts,  151.7 ms OK
+window   5: 10000 flows,   363 alerts,  148.0 ms OK
+window   6: 10000 flows,   300 alerts,  139.4 ms OK
+window   7: 10000 flows,  6137 alerts,  205.2 ms OK
+window   8: 10000 flows,  9046 alerts,  267.9 ms OK
+window   9: 10000 flows,  1579 alerts,  141.7 ms OK
+window  10: 10000 flows,   353 alerts,  130.2 ms OK
+window  11: 10000 flows,   572 alerts,  128.2 ms OK
+window  12: 10000 flows,   258 alerts,  127.3 ms OK
+window  13: 10000 flows,   182 alerts,  146.6 ms OK
+window  14: 10000 flows,   136 alerts,  161.1 ms OK
+window  15: 10000 flows,   227 alerts,  153.3 ms OK
+window  16: 10000 flows,   255 alerts,  140.6 ms OK
+window  17: 10000 flows,  9609 alerts,  269.0 ms OK
+window  18: 10000 flows,  5146 alerts,  201.1 ms OK
+window  19: 10000 flows,  5549 alerts,  207.4 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 168.1 ms, worst 269.0 ms, within 1 s: 20 of 20
+Of which: share 5.8, compute 100.3, collect 59.5, write 2.4 ms
+Speed: 50716 flows/s   Busiest process has 1.85 x the average load
+
+8 process(es) x 2 thread(s), cpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,  213.0 ms OK
+window   1: 10000 flows,    93 alerts,  195.7 ms OK
+window   2: 10000 flows,   144 alerts,  165.1 ms OK
+window   3: 10000 flows,   381 alerts,  141.4 ms OK
+window   4: 10000 flows,   549 alerts,  201.2 ms OK
+window   5: 10000 flows,   363 alerts,  156.8 ms OK
+window   6: 10000 flows,   300 alerts,  146.7 ms OK
+window   7: 10000 flows,  6137 alerts,  481.9 ms OK
+window   8: 10000 flows,  9046 alerts,  506.9 ms OK
+window   9: 10000 flows,  1579 alerts,  210.8 ms OK
+window  10: 10000 flows,   353 alerts,  171.6 ms OK
+window  11: 10000 flows,   572 alerts,  169.6 ms OK
+window  12: 10000 flows,   258 alerts,  191.2 ms OK
+window  13: 10000 flows,   182 alerts,  197.3 ms OK
+window  14: 10000 flows,   136 alerts,  297.9 ms OK
+window  15: 10000 flows,   227 alerts,  182.5 ms OK
+window  16: 10000 flows,   255 alerts,  191.1 ms OK
+window  17: 10000 flows,  9609 alerts,  530.9 ms OK
+window  18: 10000 flows,  5146 alerts,  398.5 ms OK
+window  19: 10000 flows,  5549 alerts,  364.1 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 255.7 ms, worst 530.9 ms, within 1 s: 20 of 20
+Of which: share 6.6, compute 121.3, collect 126.4, write 1.4 ms
+Speed: 34912 flows/s   Busiest process has 3.02 x the average load
+
+-- MPI + OpenMP + CUDA
+
+1 process(es) x 16 thread(s), gpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,   51.7 ms OK
+window   1: 10000 flows,    93 alerts,   32.8 ms OK
+window   2: 10000 flows,   144 alerts,   28.6 ms OK
+window   3: 10000 flows,   381 alerts,   27.5 ms OK
+window   4: 10000 flows,   549 alerts,   28.6 ms OK
+window   5: 10000 flows,   363 alerts,   32.5 ms OK
+window   6: 10000 flows,   300 alerts,   32.2 ms OK
+window   7: 10000 flows,  6137 alerts,   36.8 ms OK
+window   8: 10000 flows,  9046 alerts,   39.8 ms OK
+window   9: 10000 flows,  1579 alerts,   36.3 ms OK
+window  10: 10000 flows,   353 alerts,   30.4 ms OK
+window  11: 10000 flows,   572 alerts,   35.4 ms OK
+window  12: 10000 flows,   258 alerts,   28.9 ms OK
+window  13: 10000 flows,   182 alerts,   31.4 ms OK
+window  14: 10000 flows,   136 alerts,   32.6 ms OK
+window  15: 10000 flows,   227 alerts,   33.2 ms OK
+window  16: 10000 flows,   255 alerts,   36.5 ms OK
+window  17: 10000 flows,  9609 alerts,   41.2 ms OK
+window  18: 10000 flows,  5146 alerts,   36.9 ms OK
+window  19: 10000 flows,  5549 alerts,   36.7 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 34.5 ms, worst 51.7 ms, within 1 s: 20 of 20
+Of which: share 3.6, compute 27.1, collect 0.1, write 3.7 ms
+Speed: 160988 flows/s   Busiest process has 1.00 x the average load
+Alert lines that differ from the CPU run: 0
+
+2 process(es) x 8 thread(s), gpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,   74.4 ms OK
+window   1: 10000 flows,    93 alerts,   49.2 ms OK
+window   2: 10000 flows,   144 alerts,   53.4 ms OK
+window   3: 10000 flows,   381 alerts,   55.5 ms OK
+window   4: 10000 flows,   549 alerts,   53.8 ms OK
+window   5: 10000 flows,   363 alerts,   44.5 ms OK
+window   6: 10000 flows,   300 alerts,   51.8 ms OK
+window   7: 10000 flows,  6137 alerts,   49.1 ms OK
+window   8: 10000 flows,  9046 alerts,   62.0 ms OK
+window   9: 10000 flows,  1579 alerts,   55.5 ms OK
+window  10: 10000 flows,   353 alerts,   56.0 ms OK
+window  11: 10000 flows,   572 alerts,   50.4 ms OK
+window  12: 10000 flows,   258 alerts,   51.8 ms OK
+window  13: 10000 flows,   182 alerts,   55.3 ms OK
+window  14: 10000 flows,   136 alerts,   48.8 ms OK
+window  15: 10000 flows,   227 alerts,   47.0 ms OK
+window  16: 10000 flows,   255 alerts,   49.1 ms OK
+window  17: 10000 flows,  9609 alerts,   57.3 ms OK
+window  18: 10000 flows,  5146 alerts,   69.2 ms OK
+window  19: 10000 flows,  5549 alerts,   56.8 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 54.5 ms, worst 74.4 ms, within 1 s: 20 of 20
+Of which: share 4.9, compute 41.6, collect 5.2, write 2.8 ms
+Speed: 115092 flows/s   Busiest process has 1.33 x the average load
+Alert lines that differ from the CPU run: 0
+
+4 process(es) x 4 thread(s), gpu, 20561 known flows
+window   0: 10000 flows,   109 alerts,   94.5 ms OK
+window   1: 10000 flows,    93 alerts,   86.7 ms OK
+window   2: 10000 flows,   144 alerts,   82.3 ms OK
+window   3: 10000 flows,   381 alerts,   84.9 ms OK
+window   4: 10000 flows,   549 alerts,   79.7 ms OK
+window   5: 10000 flows,   363 alerts,   76.3 ms OK
+window   6: 10000 flows,   300 alerts,   81.1 ms OK
+window   7: 10000 flows,  6137 alerts,   90.6 ms OK
+window   8: 10000 flows,  9046 alerts,   89.6 ms OK
+window   9: 10000 flows,  1579 alerts,   84.0 ms OK
+window  10: 10000 flows,   353 alerts,   78.8 ms OK
+window  11: 10000 flows,   572 alerts,   78.8 ms OK
+window  12: 10000 flows,   258 alerts,   83.1 ms OK
+window  13: 10000 flows,   182 alerts,   76.4 ms OK
+window  14: 10000 flows,   136 alerts,   75.9 ms OK
+window  15: 10000 flows,   227 alerts,   81.6 ms OK
+window  16: 10000 flows,   255 alerts,   87.8 ms OK
+window  17: 10000 flows,  9609 alerts,   86.0 ms OK
+window  18: 10000 flows,  5146 alerts,   82.2 ms OK
+window  19: 10000 flows,  5549 alerts,   78.0 ms OK
+
+actual           NORMAL        DoS       DDoS   PortScan BruteForce  WebAttack        Bot      Other   detected
+NORMAL           158387        615         84         72        264        549        601         16
+DoS                 507      17216         21          0          1          2          0          0      97.1%
+DDoS                 16          0       9142          0          0          0          1          0      99.8%
+PortScan             78          1          5      11098          0          1          3          0      99.3%
+BruteForce           12          0          0          0       1007          0          0          0      98.8%
+WebAttack             6          1          0          0          3        156          0          0      96.4%
+Bot                   6          0          0          0          0          0        125          0      95.4%
+Other                 0          0          0          0          0          0          0          4     100.0%
+
+Precision 0.9463  Recall 0.9841  F1 0.9649  False alarms 1.37%  Correct type 98.57%
+Latency per window: mean 82.9 ms, worst 94.5 ms, within 1 s: 20 of 20
+Of which: share 6.2, compute 69.7, collect 4.4, write 2.6 ms
+Speed: 84646 flows/s   Busiest process has 1.85 x the average load
+Alert lines that differ from the CPU run: 0
+
+ALL DONE

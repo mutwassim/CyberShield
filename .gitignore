@@ -1,13 +1,3 @@
-# Python
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
-.venv/
-
-# Generated data (python -m cybershield generate)
-data/*.csv
-
-# Runtime outputs (re-created by every run)
-results/*.jsonl
-results/*_summary.json
+build/
+dataset/
+results/alerts.csv
